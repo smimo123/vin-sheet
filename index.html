@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Daily Vehicle Sheet</title>
+<meta name="claude:search" content="A phone-friendly tool for fleet technicians to log serviced vehicles. Scan or photograph a VIN barcode, see the vehicle and its last 8 characters, type the mileage, and build a daily list. The list exports as an Excel sheet that can be emailed. Also called a VIN scanner or vehicle log.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#14532d">
+<style>
+:root{--bg:#f4f6f4;--card:#fff;--ink:#14201a;--mute:#5b6b62;--line:#d9e0db;--pri:#14532d;--priInk:#fff;--warn:#a15c00;--bad:#b42318;--ok:#14532d}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1512;--card:#18211c;--ink:#e8efea;--mute:#9baba1;--line:#2a3730;--pri:#4ade80;--priInk:#06240f;--warn:#fbbf24;--bad:#f87171;--ok:#4ade80}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.wrap{max-width:560px;margin:0 auto;padding:12px 14px 120px}
+h1{font-size:20px;margin:6px 0 10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:12px}
+label{display:block;font-size:13px;color:var(--mute);margin:0 0 4px}
+.row{display:flex;gap:10px}.row>*{flex:1;min-width:0}
+select,input[type=text],input[type=number],input[type=tel]{width:100%;font:inherit;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+button{font:inherit;font-weight:600;border:0;border-radius:12px;padding:14px;background:var(--pri);color:var(--priInk);width:100%}
+button.sec{background:transparent;color:var(--ink);border:1px solid var(--line)}
+button.sm{width:auto;padding:8px 12px;font-size:14px}
+button:disabled{opacity:.45}
+.msg{font-size:14px;margin:8px 0 0;min-height:18px}
+.msg.bad{color:var(--bad)}.msg.warn{color:var(--warn)}.msg.ok{color:var(--ok)}
+.big{font-size:26px;font-weight:700;letter-spacing:1px;font-variant-numeric:tabular-nums}
+.vh{font-size:18px;font-weight:600}
+.small{font-size:13px;color:var(--mute)}
+video{width:100%;border-radius:12px;background:#000;max-height:260px}
+.item{display:flex;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.item:first-child{border-top:0}
+.item .t{flex:1;min-width:0}.item .t b{font-variant-numeric:tabular-nums}
+.x{background:transparent;color:var(--bad);width:auto;padding:6px 10px;font-size:20px}
+.bar{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:10px 14px calc(10px + env(safe-area-inset-bottom));display:flex;gap:10px;max-width:560px;margin:0 auto}
+.hide{display:none!important}
+</style>
+<div class="wrap">
+  <h1>Daily Vehicle Sheet</h1>
+
+  <div class="card">
+    <div class="row">
+      <div><label for="loc">Location</label>
+        <select id="loc">
+          <option value="">Choose…</option>
+          <option>Albany</option><option>Alpharetta</option><option>Augusta</option><option>Canton</option>
+          <option>Columbus</option><option>Downtown</option><option>Lawrenceville</option><option>Lithia Springs</option>
+          <option>N. Marietta</option><option>S. Marietta</option><option>Stockbridge</option><option>Other</option>
+        </select></div>
+      <div><label for="tech">Technician</label>
+        <select id="tech"><option value="">Choose…</option><option>Chris</option><option>Cameron</option></select></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <label>1. Scan the VIN barcode</label>
+    <video id="vid" class="hide" playsinline muted></video>
+    <div class="row" style="margin-top:8px">
+      <button id="photoBtn" type="button">📷 Scan VIN (take photo)</button>
+      <button id="liveBtn" type="button" class="sec hide">Live scan</button>
+    </div>
+    <input id="photo" type="file" accept="image/*" capture="environment" class="hide">
+    <div style="margin-top:10px"><label for="vin">…or type the VIN</label>
+      <input id="vin" type="text" inputmode="text" autocapitalize="characters" autocomplete="off" maxlength="18" placeholder="17-character VIN"></div>
+    <div id="scanMsg" class="msg"></div>
+  </div>
+
+  <div id="found" class="card hide">
+    <div class="small">Last 8 (MVA)</div>
+    <div id="mva" class="big"></div>
+    <div id="veh" class="vh" style="margin-top:6px"></div>
+    <div id="vinTxt" class="small"></div>
+    <div id="vmsg" class="msg"></div>
+    <div id="manualVeh" class="hide" style="margin-top:8px"><label for="vehIn">Vehicle (year make model)</label>
+      <input id="vehIn" type="text" placeholder="e.g. 2025 Jeep Compass"></div>
+    <div style="margin-top:12px"><label for="miles">2. Mileage</label>
+      <input id="miles" type="number" inputmode="numeric" pattern="[0-9]*" placeholder="Odometer miles"></div>
+    <button id="addBtn" type="button" style="margin-top:12px" disabled>Add to sheet</button>
+    <div id="addMsg" class="msg"></div>
+  </div>
+
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <b>Today's sheet <span id="cnt" class="small"></span></b>
+      <button id="clearBtn" class="sec sm" type="button">Clear</button>
+    </div>
+    <div id="list"></div>
+    <div id="empty" class="small" style="padding:8px 0">No cars yet.</div>
+  </div>
+</div>
+
+<div class="bar">
+  <button id="mailBtn" type="button" disabled>✉ Email sheet</button>
+  <button id="dlBtn" type="button" class="sec hide" disabled>Download .xlsx</button>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script>
+(function(){
+  var $=function(i){return document.getElementById(i)};
+  var EMAIL_TO="allpauto@gmail.com";
+  var KEY="dvs.v1";
+  var state={items:[],loc:"",tech:""};
+  var cur=null; // {vin, mva, vehicle, auto}
+
+  /* ---------- storage ---------- */
+  function save(){try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){}}
+  function load(){try{var s=JSON.parse(localStorage.getItem(KEY)||"null");if(s&&s.date===today()){state=s}else if(s){state.loc=s.loc||"";state.tech=s.tech||""}}catch(e){}}
+  function today(){var d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
+  state.date=today();
+
+  /* ---------- VIN helpers ---------- */
+  var YEARS="ABCDEFGHJKLMNPRSTVWXY123456789";
+  function vinYear(v){var i=YEARS.indexOf(v[9]);if(i<0)return"";var y=2010+i;return String(y)} // 2010-2039 (modern fleet)
+  function checkDigitOk(v){
+    var map={A:1,B:2,C:3,D:4,E:5,F:6,G:7,H:8,J:1,K:2,L:3,M:4,N:5,P:7,R:9,S:2,T:3,U:4,V:5,W:6,X:7,Y:8,Z:9};
+    var w=[8,7,6,5,4,3,2,10,0,9,8,7,6,5,4,3,2],s=0;
+    for(var i=0;i<17;i++){var c=v[i],n=/\d/.test(c)?+c:map[c];if(n==null)return false;s+=n*w[i]}
+    var r=s%11,cd=r===10?"X":String(r);return v[8]===cd;
+  }
+  function cleanVin(raw){
+    var s=String(raw||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
+    if(s.length===18&&s[0]==="I")s=s.slice(1);          // Code 39 stickers often add a leading I
+    var m=s.match(/[A-HJ-NPR-Z0-9]{17}/);                 // find a 17-char VIN inside longer payloads
+    return m?m[0]:s;
+  }
+  function msg(el,text,cls){el.textContent=text||"";el.className="msg"+(cls?" "+cls:"")}
+
+  /* ---------- decode a VIN ---------- */
+  function withTimeout(p,ms){return new Promise(function(res,rej){var t=setTimeout(function(){rej(new Error("timeout"))},ms);p.then(function(v){clearTimeout(t);res(v)},function(e){clearTimeout(t);rej(e)})})}
+  function lookup(vin){
+    var url="https://vpic.nhtsa.dot.gov/api/vehicles/DecodeVinValues/"+encodeURIComponent(vin)+"?format=json";
+    return withTimeout(fetch(url),8000).then(function(r){if(!r.ok)throw new Error("http");return r.json()}).then(function(j){
+      var o=(j&&j.Results&&j.Results[0])||{};
+      var parts=[o.ModelYear,o.Make,o.Model,o.Trim].filter(function(x){return x&&String(x).trim()});
+      if(!o.Make&&!o.Model)throw new Error("empty");
+      return parts.map(function(x){return String(x).trim()}).join(" ");
+    });
+  }
+
+  /* ---------- show a scanned/typed VIN ---------- */
+  function setVin(raw){
+    var vin=cleanVin(raw);
+    $("vin").value=vin;
+    if(vin.length!==17){msg($("scanMsg"),"VIN should be 17 characters (got "+vin.length+"). Fix it or scan again.","bad");return}
+    if(/[IOQ]/.test(vin)){msg($("scanMsg"),"VINs never contain I, O or Q. Check the characters.","bad");return}
+    var okCD=checkDigitOk(vin);
+    msg($("scanMsg"),okCD?"VIN read OK.":"VIN check digit does not match. Likely a misread: rescan or re-type.", okCD?"ok":"warn");
+    cur={vin:vin,mva:vin.slice(-8),vehicle:"",auto:false};
+    $("found").classList.remove("hide");
+    $("mva").textContent=cur.mva;
+    $("vinTxt").textContent=vin;
+    $("veh").textContent="Looking up vehicle…";
+    msg($("vmsg"),"");
+    $("manualVeh").classList.add("hide");$("vehIn").value="";
+    $("miles").value="";
+    updAdd();
+    var yr=vinYear(vin);
+    lookup(vin).then(function(name){
+      if(!cur||cur.vin!==vin)return;
+      cur.vehicle=name;cur.auto=true;$("veh").textContent=name;updAdd();
+    }).catch(function(){
+      if(!cur||cur.vin!==vin)return;
+      $("veh").textContent=yr?("Model year "+yr+" (details not available)"):"Details not available";
+      msg($("vmsg"),"Vehicle lookup is offline here. You can type the car name, or leave it blank.","warn");
+      $("manualVeh").classList.remove("hide");updAdd();
+    });
+    setTimeout(function(){try{$("miles").focus()}catch(e){}},50);
+  }
+
+  /* ---------- barcode decoding ---------- */
+  var FORMATS=["code_39","code_128","data_matrix","pdf417","qr_code"];
+  function zxHints(){
+    var h=new Map();
+    h.set(ZXing.DecodeHintType.TRY_HARDER,true);
+    h.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,[ZXing.BarcodeFormat.CODE_39,ZXing.BarcodeFormat.CODE_128,ZXing.BarcodeFormat.DATA_MATRIX,ZXing.BarcodeFormat.PDF_417,ZXing.BarcodeFormat.QR_CODE]);
+    return h;
+  }
+  function toCanvas(file,max){
+    return new Promise(function(res,rej){
+      var url=URL.createObjectURL(file),img=new Image();
+      img.onload=function(){
+        var s=Math.min(1,max/Math.max(img.width,img.height)),c=document.createElement("canvas");
+        c.width=Math.round(img.width*s);c.height=Math.round(img.height*s);
+        c.getContext("2d").drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(url);res(c);
+      };
+      img.onerror=function(){URL.revokeObjectURL(url);rej(new Error("image"))};
+      img.src=url;
+    });
+  }
+  function decodeCanvas(c){
+    var tries=[];
+    if("BarcodeDetector" in window){
+      tries.push(function(){
+        var d=new BarcodeDetector({formats:FORMATS});
+        return d.detect(c).then(function(r){if(!r.length)throw new Error("none");return r[0].rawValue});
+      });
+    }
+    if(window.ZXing){
+      tries.push(function(){
+        var reader=new ZXing.MultiFormatReader();reader.setHints(zxHints());
+        var lum=new ZXing.HTMLCanvasElementLuminanceSource(c),bmp=new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(lum));
+        return Promise.resolve().then(function(){return reader.decode(bmp).getText()});
+      });
+      tries.push(function(){
+        var reader=new ZXing.MultiFormatReader();reader.setHints(zxHints());
+        var lum=new ZXing.HTMLCanvasElementLuminanceSource(c),bmp=new ZXing.BinaryBitmap(new ZXing.GlobalHistogramBinarizer(lum));
+        return Promise.resolve().then(function(){return reader.decode(bmp).getText()});
+      });
+    }
+    return tries.reduce(function(p,t){return p.catch(function(){return t()})},Promise.reject(new Error("start")));
+  }
+  function rotated(c,deg){
+    var r=document.createElement("canvas"),sw=deg%180!==0;
+    r.width=sw?c.height:c.width;r.height=sw?c.width:c.height;
+    var x=r.getContext("2d");x.translate(r.width/2,r.height/2);x.rotate(deg*Math.PI/180);x.drawImage(c,-c.width/2,-c.height/2);return r;
+  }
+  function decodePhoto(file){
+    msg($("scanMsg"),"Reading barcode…");
+    toCanvas(file,2400).then(function(c){
+      return decodeCanvas(c).catch(function(){return decodeCanvas(rotated(c,90))}).catch(function(){return decodeCanvas(rotated(c,270))}).catch(function(){return decodeCanvas(rotated(c,180))});
+    }).then(function(text){setVin(text)}).catch(function(){
+      msg($("scanMsg"),"Could not read a barcode. Get closer, hold steady in good light, fill the frame with the barcode, or type the VIN below.","bad");
+    });
+  }
+
+  /* ---------- live scan (only where BarcodeDetector exists) ---------- */
+  var stream=null,timer=null;
+  function stopLive(){
+    if(timer){clearInterval(timer);timer=null}
+    if(stream){stream.getTracks().forEach(function(t){t.stop()});stream=null}
+    $("vid").classList.add("hide");$("vid").srcObject=null;$("liveBtn").textContent="Live scan";
+  }
+  function startLive(){
+    if(stream){stopLive();return}
+    var det=new BarcodeDetector({formats:FORMATS}),v=$("vid");
+    navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"},width:{ideal:1920}}}).then(function(s){
+      stream=s;v.srcObject=s;v.classList.remove("hide");v.play();$("liveBtn").textContent="Stop";
+      msg($("scanMsg"),"Point at the VIN barcode…");
+      timer=setInterval(function(){
+        if(v.readyState<2)return;
+        det.detect(v).then(function(r){
+          if(r.length){var t=cleanVin(r[0].rawValue);if(t.length===17){stopLive();setVin(t)}}
+        }).catch(function(){});
+      },300);
+    }).catch(function(){
+      msg($("scanMsg"),"Live camera is not available here. Use “Scan VIN (take photo)” instead.","warn");
+      $("liveBtn").classList.add("hide");
+    });
+  }
+
+  /* ---------- list ---------- */
+  function updAdd(){
+    var m=$("miles").value.trim();
+    $("addBtn").disabled=!(cur&&/^\d{1,7}$/.test(m)&&state.loc&&state.tech);
+    msg($("addMsg"),(!state.loc||!state.tech)?"Choose location and technician first.":"", "warn");
+  }
+  function render(){
+    var L=$("list");L.textContent="";
+    state.items.forEach(function(it,i){
+      var d=document.createElement("div");d.className="item";
+      var t=document.createElement("div");t.className="t";
+      var b=document.createElement("b");b.textContent=it.mva;
+      var s=document.createElement("div");s.className="small";
+      s.textContent=(it.vehicle||"(no name)")+" · "+Number(it.miles).toLocaleString()+" mi";
+      t.appendChild(b);t.appendChild(s);
+      var x=document.createElement("button");x.className="x";x.type="button";x.textContent="×";x.setAttribute("aria-label","Remove "+it.mva);
+      x.onclick=function(){state.items.splice(i,1);save();render()};
+      d.appendChild(t);d.appendChild(x);L.appendChild(d);
+    });
+    $("empty").classList.toggle("hide",state.items.length>0);
+    $("cnt").textContent=state.items.length?("("+state.items.length+")"):"";
+    $("mailBtn").disabled=!state.items.length;$("dlBtn").disabled=!state.items.length;
+  }
+  function addItem(){
+    var miles=$("miles").value.trim();
+    var name=cur.vehicle||$("vehIn").value.trim();
+    if(state.items.some(function(x){return x.vin===cur.vin})){
+      if(!window.__dupOk||window.__dupOk!==cur.vin){window.__dupOk=cur.vin;msg($("addMsg"),"This VIN is already on today's sheet. Tap Add again to add it anyway.","warn");return}
+    }
+    state.items.push({vin:cur.vin,mva:cur.mva,vehicle:name,miles:miles,time:new Date().toISOString()});
+    state.date=today();save();render();
+    cur=null;window.__dupOk=null;$("found").classList.add("hide");$("vin").value="";msg($("scanMsg"),"Added. Scan the next car.","ok");
+  }
+
+  /* ---------- export ---------- */
+  function buildWorkbook(){
+    var rows=[["Date","Location","Technician","#","Vehicle","MVA (last 8)","VIN","Miles"]];
+    state.items.forEach(function(it,i){rows.push([state.date,state.loc,state.tech,i+1,it.vehicle||"",it.mva,it.vin,Number(it.miles)])});
+    var ws=XLSX.utils.aoa_to_sheet(rows);
+    ws["!cols"]=[{wch:11},{wch:14},{wch:11},{wch:4},{wch:28},{wch:12},{wch:20},{wch:9}];
+    var wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,"Vehicles");
+    return wb;
+  }
+  function fname(){return (state.loc||"Location").replace(/[^A-Za-z0-9]+/g,"_")+"_"+state.date+".xlsx"}
+  function b64(){return XLSX.write(buildWorkbook(),{bookType:"xlsx",type:"base64"})}
+  function needCtx(){if(!state.loc||!state.tech){alert_("Choose location and technician first.");return true}return false}
+  function alert_(t){msg($("addMsg"),t,"warn");var c=$("found");if(c.classList.contains("hide")){msg($("scanMsg"),t,"warn")}}
+
+  var mcp=null,dl=null;
+  function mailSheet(){
+    if(needCtx())return;
+    var btn=$("mailBtn");btn.disabled=true;btn.textContent="Sending…";
+    var body="Daily vehicle sheet\n"+state.loc+" · "+state.tech+" · "+state.date+"\nCars: "+state.items.length+"\n\n"+
+      state.items.map(function(it,i){return (i+1)+". "+(it.vehicle||"")+" "+it.mva+" - "+it.miles+" mi"}).join("\n");
+    var args={to:[EMAIL_TO],subject:"Vehicle sheet - "+state.loc+" - "+state.tech+" - "+state.date,body:body,
+      attachments:[{filename:fname(),mimeType:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",content:b64()}]};
+    var p;
+    try{p=mcp.callTool("Gmail","send_message",args)}catch(e){p=Promise.reject(e)}
+    p.then(function(){
+      msg($("scanMsg"),"Email sent to "+EMAIL_TO+".","ok");
+      btn.textContent="✉ Email sheet";btn.disabled=false;
+    }).catch(function(){
+      msg($("scanMsg"),"Email did not send. Use Download .xlsx, or try again.","bad");
+      btn.textContent="✉ Email sheet";btn.disabled=false;
+      if(dl)$("dlBtn").classList.remove("hide");
+    });
+  }
+  function downloadSheet(){
+    if(needCtx())return;
+    dl.save({filename:fname(),data:new Blob([XLSX.write(buildWorkbook(),{bookType:"xlsx",type:"array"})],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"})})
+      .then(function(){msg($("scanMsg"),"Saved.","ok")}).catch(function(){msg($("scanMsg"),"Download was cancelled or is unavailable.","warn")});
+  }
+
+  /* ---------- wire up ---------- */
+  load();
+  $("loc").value=state.loc||"";$("tech").value=state.tech||"";
+  $("loc").onchange=function(){state.loc=this.value;save();updAdd()};
+  $("tech").onchange=function(){state.tech=this.value;save();updAdd()};
+  $("photoBtn").onclick=function(){$("photo").click()};
+  $("photo").onchange=function(){var f=this.files&&this.files[0];this.value="";if(f)decodePhoto(f)};
+  $("vin").oninput=function(){var v=cleanVin(this.value);if(v.length===17)setVin(v)};
+  $("vin").onchange=function(){if(this.value.trim())setVin(this.value)};
+  $("miles").oninput=updAdd;
+  $("addBtn").onclick=addItem;
+  $("clearBtn").onclick=function(){
+    if(!state.items.length)return;
+    if(this.dataset.arm==="1"){state.items=[];save();render();this.textContent="Clear";this.dataset.arm="0"}
+    else{this.dataset.arm="1";this.textContent="Tap again to clear";var b=this;setTimeout(function(){b.dataset.arm="0";b.textContent="Clear"},3000)}
+  };
+  function shareSheet(){
+    if(needCtx())return;
+    var file=new File([XLSX.write(buildWorkbook(),{bookType:"xlsx",type:"array"})],fname(),{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+    var text=state.loc+" - "+state.tech+" - "+state.date+" - "+state.items.length+" cars\n"+state.items.map(function(it,i){return (i+1)+". "+(it.vehicle||"")+" "+it.mva+" - "+it.miles+" mi"}).join("\n");
+    var data={files:[file],title:"Vehicle sheet - "+state.loc,text:text};
+    if(navigator.canShare&&navigator.canShare(data)){
+      navigator.share(data).then(function(){msg($("scanMsg"),"Shared. Pick Mail or Gmail and send it to "+EMAIL_TO+".","ok")}).catch(function(e){if(e&&e.name!=="AbortError")msg($("scanMsg"),"Share failed. Try again.","bad")});
+    }else{
+      var a=document.createElement("a");a.href="mailto:"+EMAIL_TO+"?subject="+encodeURIComponent("Vehicle sheet - "+state.loc+" - "+state.tech+" - "+state.date)+"&body="+encodeURIComponent(text);a.click();
+      msg($("scanMsg"),"Your phone cannot attach the file here. The email has the list in its text.","warn");
+    }
+  }
+  $("mailBtn").onclick=function(){
+    if(mcp)mailSheet();
+    else if(dl)downloadSheet();
+    else shareSheet();
+  };
+  $("dlBtn").onclick=downloadSheet;
+  if("BarcodeDetector" in window&&navigator.mediaDevices){$("liveBtn").classList.remove("hide");$("liveBtn").onclick=startLive}
+  render();
+
+  if(window.claude&&claude.use){
+    claude.use("mcp").then(function(m){mcp=m;if(!mcp&&dl)$("mailBtn").textContent="Download .xlsx"}).catch(function(){});
+    claude.use("downloads").then(function(d){dl=d;if(dl)$("dlBtn").classList.remove("hide")}).catch(function(){});
+  }
+})();
+</script>
+</body>
+</html>
