@@ -94,6 +94,12 @@ video{width:100%;border-radius:12px;background:#000;max-height:260px}
       <input id="vehIn" type="text" placeholder="e.g. 2025 Jeep Compass"></div>
     <div style="margin-top:12px"><label for="miles">2. Mileage</label>
       <input id="miles" type="number" inputmode="numeric" pattern="[0-9]*" placeholder="Odometer miles"></div>
+    <div class="row" style="margin-top:12px">
+      <div style="flex:0 0 38%"><label for="pst">Plate state</label>
+        <select id="pst"><option value="">State</option></select></div>
+      <div><label for="plate">Plate number</label>
+        <input id="plate" type="text" autocapitalize="characters" autocomplete="off" maxlength="10" placeholder="Plate"></div>
+    </div>
     <div style="margin-top:12px"><label>3. Tire tread (32nds) and pressure (PSI), optional</label><div id="tires"></div></div>
     <label class="chk" for="attn"><input id="attn" type="checkbox"> Needs attention</label>
     <button id="addBtn" type="button" style="margin-top:12px" disabled>Add to sheet</button>
@@ -164,8 +170,10 @@ video{width:100%;border-radius:12px;background:#000;max-height:260px}
   /* ---------- tires ---------- */
   var TIRES=[["LF","Left front"],["RF","Right front"],["LR","Left rear"],["RR","Right rear"]];
   var tread={},psi={};
+  var STATES="AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY".split(" ");
+  (function(){var sel=$("pst");STATES.forEach(function(x){var o=document.createElement("option");o.value=x;o.textContent=x;sel.appendChild(o)})})();
   function resetTires(){
-    tread={};psi={};$("attn").checked=false;
+    tread={};psi={};$("attn").checked=false;$("pst").value="";$("plate").value="";
     var box=$("tires");box.textContent="";
     TIRES.forEach(function(t){
       var row=document.createElement("div");row.className="tire";
@@ -392,7 +400,7 @@ video{width:100%;border-radius:12px;background:#000;max-height:260px}
       var t=document.createElement("div");t.className="t";
       var b=document.createElement("b");b.textContent=it.mva;
       var s=document.createElement("div");s.className="small";
-      s.textContent=(it.vehicle||"(no name)")+" · "+Number(it.miles).toLocaleString()+" mi"+(treadText(it)?" · "+treadText(it):"")+(it.attn?" · ! attention":"");
+      s.textContent=(it.vehicle||"(no name)")+" · "+Number(it.miles).toLocaleString()+" mi"+((it.plate||it.pstate)?" · "+(it.pstate||"")+" "+(it.plate||""):"")+(treadText(it)?" · "+treadText(it):"")+(it.attn?" · ! attention":"");
       t.appendChild(b);t.appendChild(s);
       var x=document.createElement("button");x.className="x";x.type="button";x.textContent="×";x.setAttribute("aria-label","Remove "+it.mva);
       x.onclick=function(){state.items.splice(i,1);save();render()};
@@ -408,17 +416,17 @@ video{width:100%;border-radius:12px;background:#000;max-height:260px}
     if(state.items.some(function(x){return x.vin===cur.vin})){
       if(!window.__dupOk||window.__dupOk!==cur.vin){window.__dupOk=cur.vin;msg($("addMsg"),"This VIN is already on today's sheet. Tap Add again to add it anyway.","warn");return}
     }
-    state.items.push({vin:cur.vin,mva:cur.mva,vehicle:name,miles:miles,tread:JSON.parse(JSON.stringify(tread)),psi:JSON.parse(JSON.stringify(psi)),attn:$("attn").checked,time:new Date().toISOString()});
+    state.items.push({vin:cur.vin,mva:cur.mva,vehicle:name,miles:miles,pstate:$("pst").value,plate:$("plate").value.trim().toUpperCase().replace(/\s+/g,""),tread:JSON.parse(JSON.stringify(tread)),psi:JSON.parse(JSON.stringify(psi)),attn:$("attn").checked,time:new Date().toISOString()});
     state.date=today();save();render();
     cur=null;window.__dupOk=null;$("found").classList.add("hide");$("vin").value="";msg($("scanMsg"),"Added. Scan the next car.","ok");
   }
 
   /* ---------- export ---------- */
   function buildWorkbook(){
-    var rows=[["Date","Location","Technician","#","Vehicle","MVA (last 8)","VIN","Miles","LF tread /32","RF tread /32","LR tread /32","RR tread /32","LF PSI","RF PSI","LR PSI","RR PSI","Needs attention"]];
-    state.items.forEach(function(it,i){var t=it.tread||{},pp=it.psi||{};function nv(x){return x===undefined||x===null||x===""?"":Number(x)}rows.push([state.date,state.loc,state.tech,i+1,it.vehicle||"",it.mva,it.vin,Number(it.miles),nv(t.LF),nv(t.RF),nv(t.LR),nv(t.RR),nv(pp.LF),nv(pp.RF),nv(pp.LR),nv(pp.RR),it.attn?"YES":""])});
+    var rows=[["Date","Location","Technician","#","Vehicle","MVA (last 8)","VIN","Miles","Plate state","Plate","LF tread /32","RF tread /32","LR tread /32","RR tread /32","LF PSI","RF PSI","LR PSI","RR PSI","Needs attention"]];
+    state.items.forEach(function(it,i){var t=it.tread||{},pp=it.psi||{};function nv(x){return x===undefined||x===null||x===""?"":Number(x)}rows.push([state.date,state.loc,state.tech,i+1,it.vehicle||"",it.mva,it.vin,Number(it.miles),it.pstate||"",it.plate||"",nv(t.LF),nv(t.RF),nv(t.LR),nv(t.RR),nv(pp.LF),nv(pp.RF),nv(pp.LR),nv(pp.RR),it.attn?"YES":""])});
     var ws=XLSX.utils.aoa_to_sheet(rows);
-    ws["!cols"]=[{wch:11},{wch:14},{wch:11},{wch:4},{wch:28},{wch:12},{wch:20},{wch:9},{wch:12},{wch:12},{wch:12},{wch:12},{wch:8},{wch:8},{wch:8},{wch:8},{wch:16}];
+    ws["!cols"]=[{wch:11},{wch:14},{wch:11},{wch:4},{wch:28},{wch:12},{wch:20},{wch:9},{wch:11},{wch:11},{wch:12},{wch:12},{wch:12},{wch:12},{wch:8},{wch:8},{wch:8},{wch:8},{wch:16}];
     var wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,"Vehicles");
     return wb;
   }
