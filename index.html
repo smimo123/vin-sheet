@@ -62,7 +62,7 @@ video{width:100%;border-radius:12px;background:#000;max-height:260px}
   </div>
 
   <div class="card">
-    <label>1. Scan the VIN barcode</label>
+    <label>1. Scan the VIN (barcode or printed number)</label>
     <video id="vid" class="hide" playsinline muted></video>
     <div class="row" style="margin-top:8px">
       <button id="photoBtn" type="button">📷 Scan VIN (take photo)</button>
@@ -225,12 +225,60 @@ video{width:100%;border-radius:12px;background:#000;max-height:260px}
     r.width=sw?c.height:c.width;r.height=sw?c.width:c.height;
     var x=r.getContext("2d");x.translate(r.width/2,r.height/2);x.rotate(deg*Math.PI/180);x.drawImage(c,-c.width/2,-c.height/2);return r;
   }
+  /* ---------- OCR fallback: read the printed VIN text ---------- */
+  var ocrLoading=null;
+  function loadOcr(){
+    if(window.Tesseract)return Promise.resolve();
+    if(!ocrLoading)ocrLoading=new Promise(function(res,rej){
+      var sc=document.createElement("script");sc.src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";
+      sc.onload=res;sc.onerror=function(){ocrLoading=null;rej(new Error("load"))};document.head.appendChild(sc);
+    });
+    return ocrLoading;
+  }
+  function prep(c){
+    var s=Math.max(1,Math.min(2,1600/Math.max(c.width,c.height)*1.0));
+    var o=document.createElement("canvas");o.width=Math.round(c.width*s);o.height=Math.round(c.height*s);
+    var x=o.getContext("2d");x.drawImage(c,0,0,o.width,o.height);
+    var d=x.getImageData(0,0,o.width,o.height),a=d.data,min=255,max=0,i,g;
+    for(i=0;i<a.length;i+=4){g=a[i]*.3+a[i+1]*.59+a[i+2]*.11;a[i]=a[i+1]=a[i+2]=g;if(g<min)min=g;if(g>max)max=g}
+    var k=255/Math.max(1,max-min);
+    for(i=0;i<a.length;i+=4){g=(a[i]-min)*k;a[i]=a[i+1]=a[i+2]=g}
+    x.putImageData(d,0,0);return o;
+  }
+  function vinCandidates(text){
+    var out=[],seen={};
+    String(text||"").toUpperCase().split(/\n+/).concat([String(text||"").toUpperCase().replace(/\s+/g,"")]).forEach(function(line){
+      var t=line.replace(/[^A-Z0-9]/g,"").replace(/[OQ]/g,"0").replace(/I/g,"1");
+      for(var i=0;i+17<=t.length;i++){var w=t.substr(i,17);if(!seen[w]&&/^[A-HJ-NPR-Z0-9]{17}$/.test(w)){seen[w]=1;out.push(w)}}
+    });
+    return out;
+  }
+  function ocrVin(c){
+    return loadOcr().then(function(){return Tesseract.createWorker("eng")}).then(function(w){
+      return w.setParameters({tessedit_char_whitelist:"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ",tessedit_pageseg_mode:"6"}).then(function(){
+        return w.recognize(prep(c))
+      }).then(function(r){return w.terminate().then(function(){return r.data.text})},function(e){w.terminate();throw e});
+    }).then(function(text){
+      var c2=vinCandidates(text);
+      if(!c2.length)throw new Error("none");
+      var good=c2.filter(checkDigitOk);
+      return {vin:(good[0]||c2[0]),verified:good.length>0};
+    });
+  }
   function decodePhoto(file){
     msg($("scanMsg"),"Reading barcode…");
-    toCanvas(file,2400).then(function(c){
-      return decodeCanvas(c).catch(function(){return decodeCanvas(rotated(c,90))}).catch(function(){return decodeCanvas(rotated(c,270))}).catch(function(){return decodeCanvas(rotated(c,180))});
-    }).then(function(text){setVin(text)}).catch(function(){
-      msg($("scanMsg"),"Could not read a barcode. Get closer, hold steady in good light, fill the frame with the barcode, or type the VIN below.","bad");
+    var canvasP=toCanvas(file,2400);
+    canvasP.then(function(c){
+      return decodeCanvas(c).catch(function(){return decodeCanvas(rotated(c,90))}).catch(function(){return decodeCanvas(rotated(c,270))}).catch(function(){return decodeCanvas(rotated(c,180))})
+        .then(function(text){setVin(text)},function(){
+          msg($("scanMsg"),"No barcode found. Reading the printed VIN text instead (about 10 seconds)…","warn");
+          return ocrVin(c).then(function(r){
+            setVin(r.vin);
+            if(!r.verified)msg($("scanMsg"),"Read from printed text, but it did not pass the VIN check. Compare it to the car, fix any wrong characters, then continue.","warn");
+          });
+        });
+    }).catch(function(){
+      msg($("scanMsg"),"Could not read the barcode or the printed VIN. Get closer, fill the frame with the VIN, use good light, or type the VIN below.","bad");
     });
   }
 
