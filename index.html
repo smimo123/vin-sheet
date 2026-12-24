@@ -282,28 +282,54 @@ video{width:100%;border-radius:12px;background:#000;max-height:260px}
     });
   }
 
-  /* ---------- live scan (only where BarcodeDetector exists) ---------- */
-  var stream=null,timer=null;
+  /* ---------- live scan: barcode first, then printed text ---------- */
+  var stream=null,running=false,liveWorker=null,liveStart=0;
   function stopLive(){
-    if(timer){clearInterval(timer);timer=null}
+    running=false;
     if(stream){stream.getTracks().forEach(function(t){t.stop()});stream=null}
+    if(liveWorker){var w=liveWorker;liveWorker=null;try{w.terminate()}catch(e){}}
     $("vid").classList.add("hide");$("vid").srcObject=null;$("liveBtn").textContent="Live scan";
   }
+  function frame(v){
+    var s=Math.min(1,1800/Math.max(v.videoWidth,v.videoHeight)),c=document.createElement("canvas");
+    c.width=Math.round(v.videoWidth*s);c.height=Math.round(v.videoHeight*s);
+    c.getContext("2d").drawImage(v,0,0,c.width,c.height);return c;
+  }
+  function liveTick(){
+    if(!running)return;
+    var v=$("vid");
+    if(Date.now()-liveStart>90000){stopLive();msg($("scanMsg"),"No VIN found. Try again closer to the VIN, or take a photo.","warn");return}
+    if(v.readyState<2||!v.videoWidth){setTimeout(liveTick,300);return}
+    var c=frame(v);
+    decodeCanvas(c).then(function(t){
+      var vin=cleanVin(t);if(vin.length===17&&running){stopLive();setVin(vin);return true}
+      return false;
+    }).catch(function(){return false}).then(function(done){
+      if(done||!running)return;
+      if(!liveWorker){setTimeout(liveTick,400);return}
+      return liveWorker.recognize(prep(c)).then(function(r){
+        if(!running)return;
+        var good=vinCandidates(r.data.text).filter(checkDigitOk);
+        if(good.length){stopLive();setVin(good[0]);return}
+        setTimeout(liveTick,200);
+      }).catch(function(){setTimeout(liveTick,500)});
+    });
+  }
   function startLive(){
-    if(stream){stopLive();return}
-    var det=new BarcodeDetector({formats:FORMATS}),v=$("vid");
-    navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"},width:{ideal:1920}}}).then(function(s){
-      stream=s;v.srcObject=s;v.classList.remove("hide");v.play();$("liveBtn").textContent="Stop";
-      msg($("scanMsg"),"Point at the VIN barcode…");
-      timer=setInterval(function(){
-        if(v.readyState<2)return;
-        det.detect(v).then(function(r){
-          if(r.length){var t=cleanVin(r[0].rawValue);if(t.length===17){stopLive();setVin(t)}}
-        }).catch(function(){});
-      },300);
+    if(running){stopLive();msg($("scanMsg"),"");return}
+    var v=$("vid");
+    navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"},width:{ideal:1920},height:{ideal:1080}},audio:false}).then(function(s){
+      stream=s;v.srcObject=s;v.setAttribute("playsinline","");v.muted=true;v.classList.remove("hide");
+      var pl=v.play();if(pl&&pl.catch)pl.catch(function(){});
+      $("liveBtn").textContent="Stop";running=true;liveStart=Date.now();
+      msg($("scanMsg"),"Hold the camera steady on the VIN (barcode or printed number). It reads automatically.");
+      loadOcr().then(function(){return Tesseract.createWorker("eng")}).then(function(w){
+        if(!running){w.terminate();return}
+        return w.setParameters({tessedit_char_whitelist:"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ",tessedit_pageseg_mode:"6"}).then(function(){liveWorker=w});
+      }).catch(function(){});
+      liveTick();
     }).catch(function(){
-      msg($("scanMsg"),"Live camera is not available here. Use “Scan VIN (take photo)” instead.","warn");
-      $("liveBtn").classList.add("hide");
+      msg($("scanMsg"),"Camera permission was blocked. Allow the camera for this site, or use “Scan VIN (take photo)”.","warn");
     });
   }
 
@@ -414,7 +440,7 @@ video{width:100%;border-radius:12px;background:#000;max-height:260px}
     else shareSheet();
   };
   $("dlBtn").onclick=downloadSheet;
-  if("BarcodeDetector" in window&&navigator.mediaDevices){$("liveBtn").classList.remove("hide");$("liveBtn").onclick=startLive}
+  if(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia){$("liveBtn").classList.remove("hide");$("liveBtn").onclick=startLive}
   render();
 
   if(window.claude&&claude.use){
