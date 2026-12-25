@@ -104,7 +104,7 @@ video{width:100%;border-radius:12px;background:#000;max-height:260px}
     <div style="margin-top:12px"><label for="miles">2. Mileage</label>
       <input id="miles" type="number" inputmode="numeric" pattern="[0-9]*" placeholder="Odometer miles">
       <input id="odoPhoto" type="file" accept="image/*" capture="environment" class="hide">
-      <button id="odoBtn" class="sec sm" type="button" style="margin-top:8px">Read odometer from photo</button>
+      <div class="row" style="margin-top:8px"><button id="odoLive" class="sm" type="button">Live read odometer</button><button id="odoBtn" class="sec sm" type="button">Take photo</button></div>
       <div id="odoMsg" class="msg"></div><div id="odoChips" class="row" style="flex-wrap:wrap;gap:6px"></div></div>
     <div class="row" style="margin-top:12px">
       <div style="flex:0 0 38%"><label for="pst">Plate state</label>
@@ -113,7 +113,7 @@ video{width:100%;border-radius:12px;background:#000;max-height:260px}
         <input id="plate" type="text" autocapitalize="characters" autocomplete="off" maxlength="10" placeholder="Plate"></div>
     </div>
     <input id="plPhoto" type="file" accept="image/*" capture="environment" class="hide">
-    <button id="plBtn" class="sec sm" type="button" style="margin-top:8px">Read plate from photo</button>
+    <div class="row" style="margin-top:8px"><button id="plLive" class="sm" type="button">Live read plate</button><button id="plBtn" class="sec sm" type="button">Take photo</button></div>
     <div id="plMsg" class="msg"></div><div id="plChips" class="row" style="flex-wrap:wrap;gap:6px"></div>
     <div style="margin-top:12px"><label>3. Tire tread (32nds) and pressure (PSI), optional</label><div id="tires"></div></div>
     <label class="chk" for="attn"><input id="attn" type="checkbox"> Needs attention</label>
@@ -145,7 +145,7 @@ video{width:100%;border-radius:12px;background:#000;max-height:260px}
 (function(){
   var $=function(i){return document.getElementById(i)};
   var EMAIL_TO="allpauto@gmail.com";
-  var VER="2026.12.24-7";
+  var VER="2026.12.24-8";
   var LOW_TREAD=4;
   var KEY="dvs.v1",LKEY="dvs.ledger.v1";
   var REPEAT_DAYS=30,MAX_JUMP=20000;
@@ -273,7 +273,7 @@ video{width:100%;border-radius:12px;background:#000;max-height:260px}
     $("veh").textContent="Looking up vehicle…";
     msg($("vmsg"),repeatWarn(cur.mva),"warn");
     $("manualVeh").classList.add("hide");$("vehIn").value="";
-    $("miles").value="";$("odoChips").textContent="";msg($("odoMsg"),"");$("plChips").textContent="";msg($("plMsg"),"");resetTires();
+    $("miles").value="";stopLv();$("odoChips").textContent="";msg($("odoMsg"),"");$("plChips").textContent="";msg($("plMsg"),"");resetTires();
     updAdd();
     var yr=vinYear(vin);
     lookup(vin).then(function(name){
@@ -508,6 +508,49 @@ video{width:100%;border-radius:12px;background:#000;max-height:260px}
     }).catch(function(){msg($("plMsg"),"Could not read the photo. Type the plate instead.","bad")});
   }
 
+  /* ---------- live camera read for odometer / plate (confirm after) ---------- */
+  var lv=null;
+  function stopLv(){
+    if(!lv)return;var o=lv;lv=null;
+    try{o.stream.getTracks().forEach(function(t){t.stop()})}catch(e){}
+    try{o.worker&&o.worker.terminate()}catch(e){}
+    if(o.vid&&o.vid.parentNode)o.vid.parentNode.removeChild(o.vid);
+    $(o.btn).textContent=o.label;
+  }
+  function liveRead(kind){
+    var isO=kind==="odo",btn=isO?"odoLive":"plLive",box=isO?"odoMsg":"plMsg",label=isO?"Live read odometer":"Live read plate";
+    if(lv){var same=lv.btn===btn;stopLv();if(same){msg($(box),"");return}}
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){msg($(box),"Camera not available. Use the photo button.","warn");return}
+    navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"},width:{ideal:1920},height:{ideal:1080}},audio:false}).then(function(st){
+      var v=document.createElement("video");v.setAttribute("playsinline","");v.muted=true;v.srcObject=st;v.style.cssText="width:100%;border-radius:10px;margin-top:8px";
+      $(box).parentNode.insertBefore(v,$(box));
+      var pl=v.play();if(pl&&pl.catch)pl.catch(function(){});
+      lv={stream:st,vid:v,btn:btn,label:label,start:Date.now(),seen:{}};
+      var me=lv;$(btn).textContent="Stop";
+      msg($(box),"Hold steady on the "+(isO?"odometer":"plate")+". It fills when it reads the same number twice.");
+      loadOcr().then(function(){return Tesseract.createWorker("eng")}).then(function(w){
+        if(lv!==me){w.terminate();return}
+        return w.setParameters({tessedit_char_whitelist:isO?"0123456789 ":"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ",tessedit_pageseg_mode:"11"}).then(function(){me.worker=w;tick()});
+      }).catch(function(){if(lv===me){stopLv();msg($(box),"Could not start the reader. Use the photo button.","warn")}});
+      function tick(){
+        if(lv!==me)return;
+        if(Date.now()-me.start>60000){stopLv();msg($(box),"Nothing read. Try the photo button or type it.","warn");return}
+        if(v.readyState<2||!v.videoWidth){setTimeout(tick,300);return}
+        var c=document.createElement("canvas"),sc=Math.min(1,1600/Math.max(v.videoWidth,v.videoHeight));
+        c.width=Math.round(v.videoWidth*sc);c.height=Math.round(v.videoHeight*sc);c.getContext("2d").drawImage(v,0,0,c.width,c.height);
+        me.worker.recognize(prep(c)).then(function(r){
+          if(lv!==me)return;
+          var cands=isO?odoCandidates(r.data.text):plateCandidates(r.data.text),hit="";
+          cands.forEach(function(n){me.seen[n]=(me.seen[n]||0)+1;if(!hit&&me.seen[n]>=2)hit=n});
+          if(hit){stopLv();
+            if(isO){$("miles").value=hit;updAdd()}else{$("plate").value=hit}
+            msg($(box),"Read "+hit+". Check it against the "+(isO?"odometer":"plate")+" and fix it if wrong.","warn");return}
+          setTimeout(tick,150);
+        }).catch(function(){setTimeout(tick,500)});
+      }
+    }).catch(function(){msg($(box),"Camera permission was blocked. Allow the camera for this site.","warn")});
+  }
+
   /* ---------- list ---------- */
   function updAdd(){
     var m=$("miles").value.trim();
@@ -614,6 +657,7 @@ video{width:100%;border-radius:12px;background:#000;max-height:260px}
   $("vin").oninput=function(){var v=cleanVin(this.value);if(v.length===17)setVin(v)};
   $("vin").onchange=function(){if(this.value.trim())setVin(this.value)};
   $("miles").oninput=updAdd;
+  $("odoLive").onclick=function(){liveRead("odo")};$("plLive").onclick=function(){liveRead("plate")};
   $("plBtn").onclick=function(){$("plPhoto").value="";$("plPhoto").click()};
   $("plPhoto").onchange=function(){var f=this.files&&this.files[0];if(f)readPlate(f)};
   $("odoBtn").onclick=function(){$("odoPhoto").value="";$("odoPhoto").click()};
