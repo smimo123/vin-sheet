@@ -142,10 +142,10 @@ video{width:100%;border-radius:12px;background:#000;max-height:260px}
 (function(){
   var $=function(i){return document.getElementById(i)};
   var EMAIL_TO="allpauto@gmail.com";
-  var VER="2026.12.24-5";
+  var VER="2026.12.24-6";
   var LOW_TREAD=4;
   var KEY="dvs.v1",LKEY="dvs.ledger.v1";
-  var REPEAT_DAYS=14,MAX_JUMP=20000;
+  var REPEAT_DAYS=30,MAX_JUMP=20000;
   function ledger(){try{return JSON.parse(localStorage.getItem(LKEY)||"{}")||{}}catch(e){return {}}}
   function ledgerPut(mva,miles,loc){
     try{var L=ledger();L[mva]={d:today(),m:Number(miles),l:loc||""};
