@@ -102,7 +102,10 @@ video{width:100%;border-radius:12px;background:#000;max-height:260px}
     <div id="manualVeh" class="hide" style="margin-top:8px"><label for="vehIn">Vehicle (year make model)</label>
       <input id="vehIn" type="text" placeholder="e.g. 2025 Jeep Compass"></div>
     <div style="margin-top:12px"><label for="miles">2. Mileage</label>
-      <input id="miles" type="number" inputmode="numeric" pattern="[0-9]*" placeholder="Odometer miles"></div>
+      <input id="miles" type="number" inputmode="numeric" pattern="[0-9]*" placeholder="Odometer miles">
+      <input id="odoPhoto" type="file" accept="image/*" capture="environment" class="hide">
+      <button id="odoBtn" class="sec sm" type="button" style="margin-top:8px">Read odometer from photo</button>
+      <div id="odoMsg" class="msg"></div><div id="odoChips" class="row" style="flex-wrap:wrap;gap:6px"></div></div>
     <div class="row" style="margin-top:12px">
       <div style="flex:0 0 38%"><label for="pst">Plate state</label>
         <select id="pst"><option value="">State</option></select></div>
@@ -139,7 +142,7 @@ video{width:100%;border-radius:12px;background:#000;max-height:260px}
 (function(){
   var $=function(i){return document.getElementById(i)};
   var EMAIL_TO="allpauto@gmail.com";
-  var VER="2026.12.24-4";
+  var VER="2026.12.24-5";
   var LOW_TREAD=4;
   var KEY="dvs.v1",LKEY="dvs.ledger.v1";
   var REPEAT_DAYS=14,MAX_JUMP=20000;
@@ -267,7 +270,7 @@ video{width:100%;border-radius:12px;background:#000;max-height:260px}
     $("veh").textContent="Looking up vehicle…";
     msg($("vmsg"),repeatWarn(cur.mva),"warn");
     $("manualVeh").classList.add("hide");$("vehIn").value="";
-    $("miles").value="";resetTires();
+    $("miles").value="";$("odoChips").textContent="";msg($("odoMsg"),"");resetTires();
     updAdd();
     var yr=vinYear(vin);
     lookup(vin).then(function(name){
@@ -437,6 +440,37 @@ video{width:100%;border-radius:12px;background:#000;max-height:260px}
     });
   }
 
+
+  /* ---------- odometer from photo (always confirmed by the tech) ---------- */
+  function odoCandidates(text){
+    var out=[],seen={};
+    String(text||"").split(/[^0-9]+/).forEach(function(t){
+      if(t.length>=4&&t.length<=7&&!seen[t]){seen[t]=1;out.push(t)}
+    });
+    out.sort(function(a,b){return b.length-a.length});
+    return out.slice(0,4);
+  }
+  function ocrOdo(c){
+    return loadOcr().then(function(){return Tesseract.createWorker("eng")}).then(function(w){
+      return w.setParameters({tessedit_char_whitelist:"0123456789 ",tessedit_pageseg_mode:"11"}).then(function(){
+        return w.recognize(prep(c))
+      }).then(function(r){return w.terminate().then(function(){return r.data.text})},function(e){w.terminate();throw e});
+    });
+  }
+  function readOdo(file){
+    $("odoChips").textContent="";msg($("odoMsg"),"Reading odometer (about 10 seconds)…");
+    toCanvas(file,1800).then(ocrOdo).then(function(text){
+      var c=odoCandidates(text);
+      if(!c.length){msg($("odoMsg"),"Could not read digits. Get closer to the odometer, avoid glare, or type the miles.","warn");return}
+      msg($("odoMsg"),"Tap the number that matches the odometer, then check it. Wrong or missing? Type it.","warn");
+      c.forEach(function(n){
+        var b=document.createElement("button");b.type="button";b.className="chip";b.style.padding="10px 14px";b.textContent=n;
+        b.onclick=function(){$("miles").value=n;$("odoChips").textContent="";msg($("odoMsg"),"Check "+n+" against the odometer.");updAdd()};
+        $("odoChips").appendChild(b);
+      });
+    }).catch(function(){msg($("odoMsg"),"Could not read the photo. Type the miles instead.","bad")});
+  }
+
   /* ---------- list ---------- */
   function updAdd(){
     var m=$("miles").value.trim();
@@ -543,6 +577,8 @@ video{width:100%;border-radius:12px;background:#000;max-height:260px}
   $("vin").oninput=function(){var v=cleanVin(this.value);if(v.length===17)setVin(v)};
   $("vin").onchange=function(){if(this.value.trim())setVin(this.value)};
   $("miles").oninput=updAdd;
+  $("odoBtn").onclick=function(){$("odoPhoto").value="";$("odoPhoto").click()};
+  $("odoPhoto").onchange=function(){var f=this.files&&this.files[0];if(f)readOdo(f)};
   $("addBtn").onclick=addItem;
   $("clearBtn").onclick=function(){
     if(!state.items.length)return;
