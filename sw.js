@@ -1,4 +1,4 @@
-var VER="2026.12.24-3";
+var VER="2026.12.24-4";
 var CACHE="dvs-"+VER;
 var LIBS=["https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js","https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"];
 self.addEventListener("install",function(e){

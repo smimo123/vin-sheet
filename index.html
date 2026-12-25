@@ -51,6 +51,12 @@ video{width:100%;border-radius:12px;background:#000;max-height:260px}
 .chips{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
 .chip{background:transparent;color:var(--ink);border:1px solid var(--line);padding:10px 0;font-size:16px;border-radius:10px}
 .chip.on{background:var(--pri);color:var(--priInk);border-color:var(--pri)}
+.chip.low{border-color:var(--bad);color:var(--bad)}
+.chip.on.low{background:var(--bad);color:#fff;border-color:var(--bad)}
+.item .ed{background:transparent;color:var(--mute);border:1px solid var(--line);padding:6px 10px;font-size:16px;border-radius:10px}
+.tag{display:inline-block;font-size:12px;font-weight:700;border-radius:6px;padding:1px 6px;margin-left:6px;vertical-align:middle}
+.tag.low{background:#fde8e6;color:var(--bad)}.tag.sent{background:#e3f1e8;color:var(--ok)}
+#sum{font-size:13px;color:var(--mute);margin:2px 0 6px}
 .chk{display:flex;gap:10px;align-items:center;font-size:16px;color:var(--ink);margin:12px 0 0}
 .chk input{width:22px;height:22px}
 </style>
@@ -114,6 +120,7 @@ video{width:100%;border-radius:12px;background:#000;max-height:260px}
       <b>Today's sheet <span id="cnt" class="small"></span></b>
       <button id="clearBtn" class="sec sm" type="button">Clear</button>
     </div>
+    <div id="sum"></div>
     <div id="list"></div>
     <div id="empty" class="small" style="padding:8px 0">No cars yet.</div>
   </div>
@@ -132,7 +139,8 @@ video{width:100%;border-radius:12px;background:#000;max-height:260px}
 (function(){
   var $=function(i){return document.getElementById(i)};
   var EMAIL_TO="allpauto@gmail.com";
-  var VER="2026.12.24-3";
+  var VER="2026.12.24-4";
+  var LOW_TREAD=4;
   var KEY="dvs.v1",LKEY="dvs.ledger.v1";
   var REPEAT_DAYS=14,MAX_JUMP=20000;
   function ledger(){try{return JSON.parse(localStorage.getItem(LKEY)||"{}")||{}}catch(e){return {}}}
@@ -153,7 +161,7 @@ video{width:100%;border-radius:12px;background:#000;max-height:260px}
     if(m-h.m>MAX_JUMP)return "Up "+(m-h.m).toLocaleString()+" mi since "+fmtD(h.d)+" ("+h.m.toLocaleString()+"). Check the odometer.";
     return "";
   }
-  var state={items:[],loc:"",tech:""};
+  var state={items:[],loc:"",tech:"",sends:0};
   var cur=null; // {vin, mva, vehicle, auto}
 
   /* ---------- storage ---------- */
@@ -209,7 +217,7 @@ video{width:100%;border-radius:12px;background:#000;max-height:260px}
       h.appendChild(b);h.appendChild(p);row.appendChild(h);
       var g=document.createElement("div");g.className="chips";
       for(var n=2;n<=12;n++){(function(n){
-        var c=document.createElement("button");c.type="button";c.className="chip";c.textContent=n;
+        var c=document.createElement("button");c.type="button";c.className="chip"+(n<=LOW_TREAD?" low":"");c.textContent=n;
         c.setAttribute("aria-label",t[1]+" tread "+n+" thirty-seconds");
         c.onclick=function(){
           var on=tread[t[0]]===n;tread[t[0]]=on?null:n;
@@ -226,6 +234,23 @@ video{width:100%;border-radius:12px;background:#000;max-height:260px}
     var any=TIRES.some(function(x){return t[x[0]]});
     return any?("tread "+TIRES.map(function(x){return t[x[0]]||"-"}).join("/")+"/32"):"";
   }
+
+  function lowTires(it){var t=it.tread||{};return TIRES.filter(function(x){return t[x[0]]&&t[x[0]]<=LOW_TREAD}).map(function(x){return x[0]})}
+  function restoreTires(it){
+    tread=JSON.parse(JSON.stringify(it.tread||{}));psi=JSON.parse(JSON.stringify(it.psi||{}));
+    var rows=$("tires").children;
+    TIRES.forEach(function(t,i){
+      var r=rows[i];if(!r)return;
+      r.querySelector(".psi").value=psi[t[0]]||"";
+      [].forEach.call(r.querySelectorAll(".chip"),function(c){c.classList.toggle("on",tread[t[0]]===Number(c.textContent))});
+    });
+  }
+  function lineFor(it,i){
+    var lt=lowTires(it);
+    return (i+1)+". "+(it.vehicle||"")+" "+it.mva+" - "+it.miles+" mi"+(treadText(it)?" - "+treadText(it):"")+(lt.length?" - LOW TREAD "+lt.join(","):"")+(it.attn?" - NEEDS ATTENTION":"");
+  }
+  function pending(){return state.items.filter(function(x){return !x.sent})}
+  function markSent(list){list.forEach(function(x){x.sent=true});state.sends=(state.sends||0)+1;save();render()}
 
   /* ---------- show a scanned/typed VIN ---------- */
   function setVin(raw){
@@ -426,14 +451,31 @@ video{width:100%;border-radius:12px;background:#000;max-height:260px}
       var b=document.createElement("b");b.textContent=it.mva;
       var s=document.createElement("div");s.className="small";
       s.textContent=(it.vehicle||"(no name)")+" · "+Number(it.miles).toLocaleString()+" mi"+((it.plate||it.pstate)?" · "+(it.pstate||"")+" "+(it.plate||""):"")+(treadText(it)?" · "+treadText(it):"")+(it.attn?" · ! attention":"");
+      var lt=lowTires(it);
+      if(lt.length){var g=document.createElement("span");g.className="tag low";g.textContent="LOW TREAD "+lt.join(",");b.appendChild(g)}
+      if(it.sent){var g2=document.createElement("span");g2.className="tag sent";g2.textContent="✓ sent";b.appendChild(g2)}
       t.appendChild(b);t.appendChild(s);
+      var e=document.createElement("button");e.className="ed";e.type="button";e.textContent="✎";e.setAttribute("aria-label","Edit "+it.mva);
+      e.onclick=function(){editItem(i)};
       var x=document.createElement("button");x.className="x";x.type="button";x.textContent="×";x.setAttribute("aria-label","Remove "+it.mva);
       x.onclick=function(){state.items.splice(i,1);save();render()};
-      d.appendChild(t);d.appendChild(x);L.appendChild(d);
+      d.appendChild(t);d.appendChild(e);d.appendChild(x);L.appendChild(d);
     });
     $("empty").classList.toggle("hide",state.items.length>0);
     $("cnt").textContent=state.items.length?("("+state.items.length+")"):"";
     $("mailBtn").disabled=!state.items.length;$("dlBtn").disabled=!state.items.length;
+    var np=pending().length,flag=state.items.filter(function(x){return x.attn}).length,low=state.items.filter(function(x){return lowTires(x).length}).length;
+    $("sum").textContent=state.items.length?((state.loc||"Location")+" · "+(state.tech||"Tech")+" · "+state.items.length+" car"+(state.items.length>1?"s":"")+(flag?" · "+flag+" flagged":"")+(low?" · "+low+" low tread":"")+(np<state.items.length?" · "+np+" not sent":"")):"";
+    $("mailBtn").textContent=!state.items.length?"✉ Email sheet":(np?("✉ Email "+(np<state.items.length?np+" new car"+(np>1?"s":""):"sheet")):"✉ Resend all");
+  }
+  function editItem(i){
+    var it=state.items.splice(i,1)[0];if(!it)return;
+    save();render();setVin(it.vin);
+    $("miles").value=it.miles||"";$("pst").value=it.pstate||"";$("plate").value=it.plate||"";$("attn").checked=!!it.attn;
+    if(it.vehicle){cur.vehicle=it.vehicle}
+    restoreTires(it);updAdd();
+    msg($("scanMsg"),"Editing "+it.mva+". Change it and tap Add to sheet.","warn");
+    window.scrollTo({top:0,behavior:"smooth"});
   }
   function addItem(){
     var miles=$("miles").value.trim();
@@ -450,16 +492,17 @@ video{width:100%;border-radius:12px;background:#000;max-height:260px}
   }
 
   /* ---------- export ---------- */
-  function buildWorkbook(){
-    var rows=[["Date","Location","Technician","#","Vehicle","MVA (last 8)","VIN","Miles","Plate state","Plate","LF tread /32","RF tread /32","LR tread /32","RR tread /32","LF PSI","RF PSI","LR PSI","RR PSI","Needs attention"]];
-    state.items.forEach(function(it,i){var t=it.tread||{},pp=it.psi||{};function nv(x){return x===undefined||x===null||x===""?"":Number(x)}rows.push([state.date,state.loc,state.tech,i+1,it.vehicle||"",it.mva,it.vin,Number(it.miles),it.pstate||"",it.plate||"",nv(t.LF),nv(t.RF),nv(t.LR),nv(t.RR),nv(pp.LF),nv(pp.RF),nv(pp.LR),nv(pp.RR),it.attn?"YES":""])});
+  function buildWorkbook(items){items=items||state.items;
+    var rows=[["Date","Location","Technician","#","Vehicle","MVA (last 8)","VIN","Miles","Plate state","Plate","LF tread /32","RF tread /32","LR tread /32","RR tread /32","LF PSI","RF PSI","LR PSI","RR PSI","Low tread","Needs attention"]];
+    items.forEach(function(it,i){var t=it.tread||{},pp=it.psi||{};function nv(x){return x===undefined||x===null||x===""?"":Number(x)}rows.push([state.date,state.loc,state.tech,i+1,it.vehicle||"",it.mva,it.vin,Number(it.miles),it.pstate||"",it.plate||"",nv(t.LF),nv(t.RF),nv(t.LR),nv(t.RR),nv(pp.LF),nv(pp.RF),nv(pp.LR),nv(pp.RR),lowTires(it).join(","),it.attn?"YES":""])});
     var ws=XLSX.utils.aoa_to_sheet(rows);
-    ws["!cols"]=[{wch:11},{wch:14},{wch:11},{wch:4},{wch:28},{wch:12},{wch:20},{wch:9},{wch:11},{wch:11},{wch:12},{wch:12},{wch:12},{wch:12},{wch:8},{wch:8},{wch:8},{wch:8},{wch:16}];
+    ws["!cols"]=[{wch:11},{wch:14},{wch:11},{wch:4},{wch:28},{wch:12},{wch:20},{wch:9},{wch:11},{wch:11},{wch:12},{wch:12},{wch:12},{wch:12},{wch:8},{wch:8},{wch:8},{wch:8},{wch:10},{wch:16}];
     var wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,"Vehicles");
     return wb;
   }
-  function fname(){return (state.loc||"Location").replace(/[^A-Za-z0-9]+/g,"_")+"_"+state.date+".xlsx"}
-  function b64(){return XLSX.write(buildWorkbook(),{bookType:"xlsx",type:"base64"})}
+  function fname(part){return (state.loc||"Location").replace(/[^A-Za-z0-9]+/g,"_")+"_"+state.date+(part>1?"_part"+part:"")+".xlsx"}
+  function b64(items){return XLSX.write(buildWorkbook(items),{bookType:"xlsx",type:"base64"})}
+  function sendSet(){var p=pending();if(p.length)return {list:p,resend:false};return {list:state.items.slice(),resend:true}}
   function needCtx(){if(!state.loc||!state.tech){alert_("Choose location and technician first.");return true}return false}
   function alert_(t){msg($("addMsg"),t,"warn");var c=$("found");if(c.classList.contains("hide")){msg($("scanMsg"),t,"warn")}}
 
@@ -467,24 +510,26 @@ video{width:100%;border-radius:12px;background:#000;max-height:260px}
   function mailSheet(){
     if(needCtx())return;
     var btn=$("mailBtn");btn.disabled=true;btn.textContent="Sending…";
-    var body="Daily vehicle sheet\n"+state.loc+" · "+state.tech+" · "+state.date+"\nCars: "+state.items.length+"\n\n"+
-      state.items.map(function(it,i){return (i+1)+". "+(it.vehicle||"")+" "+it.mva+" - "+it.miles+" mi"+(treadText(it)?" - "+treadText(it):"")+(it.attn?" - NEEDS ATTENTION":"")}).join("\n");
-    var args={to:[EMAIL_TO],subject:"Vehicle sheet - "+state.loc+" - "+state.tech+" - "+state.date,body:body,
-      attachments:[{filename:fname(),mimeType:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",content:b64()}]};
+    var ss=sendSet(),part=(state.sends||0)+1,tag=part>1?" (part "+part+")":"";
+    var body="Daily vehicle sheet"+tag+"\n"+state.loc+" · "+state.tech+" · "+state.date+"\nCars: "+ss.list.length+(ss.resend?" (RESEND, all cars)":"")+"\n\n"+
+      ss.list.map(lineFor).join("\n");
+    var args={to:[EMAIL_TO],subject:"Vehicle sheet - "+state.loc+" - "+state.tech+" - "+state.date+tag,body:body,
+      attachments:[{filename:fname(part),mimeType:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",content:b64(ss.list)}]};
     var p;
     try{p=mcp.callTool("Gmail","send_message",args)}catch(e){p=Promise.reject(e)}
     p.then(function(){
       msg($("scanMsg"),"Email sent to "+EMAIL_TO+".","ok");
-      btn.textContent="✉ Email sheet";btn.disabled=false;
+      markSent(ss.list);btn.disabled=false;
     }).catch(function(){
       msg($("scanMsg"),"Email did not send. Use Download .xlsx, or try again.","bad");
-      btn.textContent="✉ Email sheet";btn.disabled=false;
+      render();btn.disabled=false;
       if(dl)$("dlBtn").classList.remove("hide");
     });
   }
   function downloadSheet(){
     if(needCtx())return;
-    dl.save({filename:fname(),data:new Blob([XLSX.write(buildWorkbook(),{bookType:"xlsx",type:"array"})],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"})})
+    var ss=sendSet(),part=(state.sends||0)+1;
+    dl.save({filename:fname(part),data:new Blob([XLSX.write(buildWorkbook(ss.list),{bookType:"xlsx",type:"array"})],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"})})
       .then(function(){msg($("scanMsg"),"Saved.","ok")}).catch(function(){msg($("scanMsg"),"Download was cancelled or is unavailable.","warn")});
   }
 
@@ -506,13 +551,14 @@ video{width:100%;border-radius:12px;background:#000;max-height:260px}
   };
   function shareSheet(){
     if(needCtx())return;
-    var file=new File([XLSX.write(buildWorkbook(),{bookType:"xlsx",type:"array"})],fname(),{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
-    var text=state.loc+" - "+state.tech+" - "+state.date+" - "+state.items.length+" cars\n"+state.items.map(function(it,i){return (i+1)+". "+(it.vehicle||"")+" "+it.mva+" - "+it.miles+" mi"+(treadText(it)?" - "+treadText(it):"")+(it.attn?" - NEEDS ATTENTION":"")}).join("\n");
-    var data={files:[file],title:"Vehicle sheet - "+state.loc,text:text};
+    var ss=sendSet(),part=(state.sends||0)+1,tag=part>1?" (part "+part+")":"";
+    var file=new File([XLSX.write(buildWorkbook(ss.list),{bookType:"xlsx",type:"array"})],fname(part),{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+    var text=state.loc+" - "+state.tech+" - "+state.date+tag+" - "+ss.list.length+(ss.list.length===1?" car":" cars")+(ss.resend?" (RESEND, all cars)":"")+"\n"+ss.list.map(lineFor).join("\n");
+    var data={files:[file],title:"Vehicle sheet - "+state.loc+tag,text:text};
     if(navigator.canShare&&navigator.canShare(data)){
-      navigator.share(data).then(function(){msg($("scanMsg"),"Shared. Pick Mail or Gmail and send it to "+EMAIL_TO+".","ok")}).catch(function(e){if(e&&e.name!=="AbortError")msg($("scanMsg"),"Share failed. Try again.","bad")});
+      navigator.share(data).then(function(){markSent(ss.list);msg($("scanMsg"),"Shared. If you picked Mail or Gmail, send it to "+EMAIL_TO+". Cars are marked sent.","ok")}).catch(function(e){if(e&&e.name!=="AbortError")msg($("scanMsg"),"Share failed. Try again.","bad")});
     }else{
-      var a=document.createElement("a");a.href="mailto:"+EMAIL_TO+"?subject="+encodeURIComponent("Vehicle sheet - "+state.loc+" - "+state.tech+" - "+state.date)+"&body="+encodeURIComponent(text);a.click();
+      var a=document.createElement("a");a.href="mailto:"+EMAIL_TO+"?subject="+encodeURIComponent("Vehicle sheet - "+state.loc+" - "+state.tech+" - "+state.date+tag)+"&body="+encodeURIComponent(text);a.click();
       msg($("scanMsg"),"Your phone cannot attach the file here. The email has the list in its text.","warn");
     }
   }
