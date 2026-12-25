@@ -8,6 +8,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#14532d">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-title" content="Vehicle Sheet">
 <style>
 :root{--bg:#f4f6f4;--card:#fff;--ink:#14201a;--mute:#5b6b62;--line:#d9e0db;--pri:#14532d;--priInk:#fff;--warn:#a15c00;--bad:#b42318;--ok:#14532d}
 @media(prefers-color-scheme:dark){:root{--bg:#0f1512;--card:#18211c;--ink:#e8efea;--mute:#9baba1;--line:#2a3730;--pri:#4ade80;--priInk:#06240f;--warn:#fbbf24;--bad:#f87171;--ok:#4ade80}}
@@ -116,6 +119,8 @@ video{width:100%;border-radius:12px;background:#000;max-height:260px}
   </div>
 </div>
 
+<div id="upd" class="hide" style="position:fixed;left:0;right:0;top:0;z-index:50;background:#a15c00;color:#fff;padding:10px;text-align:center;font-weight:600">New version ready. Tap here to update.</div>
+<div id="ver" class="small" style="text-align:center;padding:4px 0 90px"></div>
 <div class="bar">
   <button id="mailBtn" type="button" disabled>✉ Email sheet</button>
   <button id="dlBtn" type="button" class="sec hide" disabled>Download .xlsx</button>
@@ -127,7 +132,27 @@ video{width:100%;border-radius:12px;background:#000;max-height:260px}
 (function(){
   var $=function(i){return document.getElementById(i)};
   var EMAIL_TO="allpauto@gmail.com";
-  var KEY="dvs.v1";
+  var VER="2026.12.24-3";
+  var KEY="dvs.v1",LKEY="dvs.ledger.v1";
+  var REPEAT_DAYS=14,MAX_JUMP=20000;
+  function ledger(){try{return JSON.parse(localStorage.getItem(LKEY)||"{}")||{}}catch(e){return {}}}
+  function ledgerPut(mva,miles,loc){
+    try{var L=ledger();L[mva]={d:today(),m:Number(miles),l:loc||""};
+      var cut=Date.now()-120*86400000;Object.keys(L).forEach(function(k){if(new Date(L[k].d+"T12:00:00").getTime()<cut)delete L[k]});
+      localStorage.setItem(LKEY,JSON.stringify(L))}catch(e){}}
+  function daysAgo(d){return Math.round((new Date(today()+"T12:00:00")-new Date(d+"T12:00:00"))/86400000)}
+  function fmtD(d){var a=d.split("-");return a[1]+"/"+a[2]}
+  function repeatWarn(mva){
+    var h=ledger()[mva];if(!h||h.d===today())return "";
+    var n=daysAgo(h.d);if(n>REPEAT_DAYS||n<0)return "";
+    return "Already logged "+fmtD(h.d)+(h.l?" ("+h.l+")":"")+" at "+h.m.toLocaleString()+" mi, "+(n===1?"yesterday":n+" days ago")+". Probably not due yet. Check before adding.";
+  }
+  function mileWarn(mva,miles){
+    var h=ledger()[mva],m=Number(miles);if(!h||!m)return "";
+    if(m<h.m)return "Lower than the last reading ("+h.m.toLocaleString()+" on "+fmtD(h.d)+"). Check the odometer.";
+    if(m-h.m>MAX_JUMP)return "Up "+(m-h.m).toLocaleString()+" mi since "+fmtD(h.d)+" ("+h.m.toLocaleString()+"). Check the odometer.";
+    return "";
+  }
   var state={items:[],loc:"",tech:""};
   var cur=null; // {vin, mva, vehicle, auto}
 
@@ -215,7 +240,7 @@ video{width:100%;border-radius:12px;background:#000;max-height:260px}
     $("mva").textContent=cur.mva;
     $("vinTxt").textContent=vin;
     $("veh").textContent="Looking up vehicle…";
-    msg($("vmsg"),"");
+    msg($("vmsg"),repeatWarn(cur.mva),"warn");
     $("manualVeh").classList.add("hide");$("vehIn").value="";
     $("miles").value="";resetTires();
     updAdd();
@@ -226,7 +251,7 @@ video{width:100%;border-radius:12px;background:#000;max-height:260px}
     }).catch(function(){
       if(!cur||cur.vin!==vin)return;
       $("veh").textContent=yr?("Model year "+yr+" (details not available)"):"Details not available";
-      msg($("vmsg"),"Vehicle lookup is offline here. You can type the car name, or leave it blank.","warn");
+      var rw=repeatWarn(cur.mva);msg($("vmsg"),(rw?rw+" ":"")+"Vehicle lookup is offline here. You can type the car name, or leave it blank.","warn");
       $("manualVeh").classList.remove("hide");updAdd();
     });
     setTimeout(function(){try{$("miles").focus()}catch(e){}},50);
@@ -416,9 +441,12 @@ video{width:100%;border-radius:12px;background:#000;max-height:260px}
     if(state.items.some(function(x){return x.vin===cur.vin})){
       if(!window.__dupOk||window.__dupOk!==cur.vin){window.__dupOk=cur.vin;msg($("addMsg"),"This VIN is already on today's sheet. Tap Add again to add it anyway.","warn");return}
     }
+    var rw=repeatWarn(cur.mva),mw=mileWarn(cur.mva,miles),key=cur.vin+"|"+miles;
+    if((rw||mw)&&window.__chkOk!==key){window.__chkOk=key;msg($("addMsg"),(rw?rw+" ":"")+(mw?mw+" ":"")+"Tap Add again to confirm.","warn");return}
     state.items.push({vin:cur.vin,mva:cur.mva,vehicle:name,miles:miles,pstate:$("pst").value,plate:$("plate").value.trim().toUpperCase().replace(/\s+/g,""),tread:JSON.parse(JSON.stringify(tread)),psi:JSON.parse(JSON.stringify(psi)),attn:$("attn").checked,time:new Date().toISOString()});
+    ledgerPut(cur.mva,miles,state.loc);
     state.date=today();save();render();
-    cur=null;window.__dupOk=null;$("found").classList.add("hide");$("vin").value="";msg($("scanMsg"),"Added. Scan the next car.","ok");
+    cur=null;window.__dupOk=null;window.__chkOk=null;$("found").classList.add("hide");$("vin").value="";msg($("scanMsg"),"Added. Scan the next car.","ok");
   }
 
   /* ---------- export ---------- */
@@ -497,6 +525,26 @@ video{width:100%;border-radius:12px;background:#000;max-height:260px}
   if(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia){$("liveBtn").classList.remove("hide");$("liveBtn").onclick=startLive}
   resetTires();
   render();
+  $("ver").textContent="Version "+VER;
+
+  /* ---------- updates and offline ---------- */
+  function checkUpdate(){
+    if(!navigator.onLine||!window.fetch)return;
+    var u=location.href.split("#")[0].split("?")[0];
+    fetch(u+"?_="+Date.now(),{cache:"no-store"}).then(function(r){return r.text()}).then(function(t){
+      var m=t.match(/var VER="([^"]+)"/);
+      if(m&&m[1]!==VER)$("upd").classList.remove("hide");
+    }).catch(function(){});
+  }
+  $("upd").onclick=function(){
+    var done=function(){location.reload()};
+    try{caches.keys().then(function(k){return Promise.all(k.map(function(x){return caches.delete(x)}))}).then(done,done)}catch(e){done()}
+  };
+  checkUpdate();
+  document.addEventListener("visibilitychange",function(){if(!document.hidden)checkUpdate()});
+  if("serviceWorker" in navigator&&location.protocol==="https:"){
+    window.addEventListener("load",function(){navigator.serviceWorker.register("sw.js").catch(function(){})});
+  }
 
   if(window.claude&&claude.use){
     claude.use("mcp").then(function(m){mcp=m;if(!mcp&&dl)$("mailBtn").textContent="Download .xlsx"}).catch(function(){});
