@@ -112,6 +112,9 @@ video{width:100%;border-radius:12px;background:#000;max-height:260px}
       <div><label for="plate">Plate number</label>
         <input id="plate" type="text" autocapitalize="characters" autocomplete="off" maxlength="10" placeholder="Plate"></div>
     </div>
+    <input id="plPhoto" type="file" accept="image/*" capture="environment" class="hide">
+    <button id="plBtn" class="sec sm" type="button" style="margin-top:8px">Read plate from photo</button>
+    <div id="plMsg" class="msg"></div><div id="plChips" class="row" style="flex-wrap:wrap;gap:6px"></div>
     <div style="margin-top:12px"><label>3. Tire tread (32nds) and pressure (PSI), optional</label><div id="tires"></div></div>
     <label class="chk" for="attn"><input id="attn" type="checkbox"> Needs attention</label>
     <button id="addBtn" type="button" style="margin-top:12px" disabled>Add to sheet</button>
@@ -142,7 +145,7 @@ video{width:100%;border-radius:12px;background:#000;max-height:260px}
 (function(){
   var $=function(i){return document.getElementById(i)};
   var EMAIL_TO="allpauto@gmail.com";
-  var VER="2026.12.24-6";
+  var VER="2026.12.24-7";
   var LOW_TREAD=4;
   var KEY="dvs.v1",LKEY="dvs.ledger.v1";
   var REPEAT_DAYS=30,MAX_JUMP=20000;
@@ -270,7 +273,7 @@ video{width:100%;border-radius:12px;background:#000;max-height:260px}
     $("veh").textContent="Looking up vehicle…";
     msg($("vmsg"),repeatWarn(cur.mva),"warn");
     $("manualVeh").classList.add("hide");$("vehIn").value="";
-    $("miles").value="";$("odoChips").textContent="";msg($("odoMsg"),"");resetTires();
+    $("miles").value="";$("odoChips").textContent="";msg($("odoMsg"),"");$("plChips").textContent="";msg($("plMsg"),"");resetTires();
     updAdd();
     var yr=vinYear(vin);
     lookup(vin).then(function(name){
@@ -471,6 +474,40 @@ video{width:100%;border-radius:12px;background:#000;max-height:260px}
     }).catch(function(){msg($("odoMsg"),"Could not read the photo. Type the miles instead.","bad")});
   }
 
+  /* ---------- plate from photo (tech confirms) ---------- */
+  function plateCandidates(text){
+    var out=[],seen={};
+    String(text||"").toUpperCase().split(/\n+/).forEach(function(line){
+      var t=line.replace(/[^A-Z0-9 ]/g,"").trim();
+      if(!t)return;
+      [t.replace(/\s+/g,""),t].forEach(function(v){
+        v=v.replace(/\s+/g,"");
+        if(v.length>=5&&v.length<=8&&/\d/.test(v)&&!seen[v]){seen[v]=1;out.push(v)}
+      });
+    });
+    return out.slice(0,5);
+  }
+  function ocrPlate(c){
+    return loadOcr().then(function(){return Tesseract.createWorker("eng")}).then(function(w){
+      return w.setParameters({tessedit_char_whitelist:"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ",tessedit_pageseg_mode:"11"}).then(function(){
+        return w.recognize(prep(c))
+      }).then(function(r){return w.terminate().then(function(){return r.data.text})},function(e){w.terminate();throw e});
+    });
+  }
+  function readPlate(file){
+    $("plChips").textContent="";msg($("plMsg"),"Reading plate (about 10 seconds)…");
+    toCanvas(file,1800).then(ocrPlate).then(function(text){
+      var c=plateCandidates(text);
+      if(!c.length){msg($("plMsg"),"Could not read the plate. Get closer, avoid glare, or type it.","warn");return}
+      msg($("plMsg"),"Tap the plate number that matches, then check it. Pick the state yourself.","warn");
+      c.forEach(function(n){
+        var b=document.createElement("button");b.type="button";b.className="chip";b.style.padding="10px 14px";b.textContent=n;
+        b.onclick=function(){$("plate").value=n;$("plChips").textContent="";msg($("plMsg"),"Check "+n+" against the plate.")};
+        $("plChips").appendChild(b);
+      });
+    }).catch(function(){msg($("plMsg"),"Could not read the photo. Type the plate instead.","bad")});
+  }
+
   /* ---------- list ---------- */
   function updAdd(){
     var m=$("miles").value.trim();
@@ -577,6 +614,8 @@ video{width:100%;border-radius:12px;background:#000;max-height:260px}
   $("vin").oninput=function(){var v=cleanVin(this.value);if(v.length===17)setVin(v)};
   $("vin").onchange=function(){if(this.value.trim())setVin(this.value)};
   $("miles").oninput=updAdd;
+  $("plBtn").onclick=function(){$("plPhoto").value="";$("plPhoto").click()};
+  $("plPhoto").onchange=function(){var f=this.files&&this.files[0];if(f)readPlate(f)};
   $("odoBtn").onclick=function(){$("odoPhoto").value="";$("odoPhoto").click()};
   $("odoPhoto").onchange=function(){var f=this.files&&this.files[0];if(f)readOdo(f)};
   $("addBtn").onclick=addItem;
